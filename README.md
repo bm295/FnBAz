@@ -22,6 +22,108 @@ dotnet run
 
 Open `https://localhost:5001` or the URL shown in the console.
 
+## Run locally with Azure SQL (Docker + PowerShell)
+
+This setup runs the MVC application on your machine and the official Azure SQL
+Database container in Docker. The container is currently **public preview**, for
+local development/testing. No Azure subscription is required. It does not run
+App Service, APIM, managed identity, or Entra sign-in locally; local requests are
+unauthenticated, just like the SQLite setup.
+
+Official references: [Azure SQL Dev Hub](https://github.com/microsoft/azure-sql-dev-hub)
+and [Microsoft's container quickstart](https://learn.microsoft.com/en-us/azure/azure-sql/database/azure-sql-database-container-quickstart?view=azuresql).
+
+### Prerequisites
+
+- .NET 10 SDK (`dotnet --version`).
+- Docker Desktop installed with **Linux containers** and WSL2 configured. The
+  script starts Docker Desktop automatically if its engine is stopped.
+- Docker Compose v2 supporting `up --wait` (`docker compose version`).
+- At least 2 CPU cores, 4 GB memory available to the container runtime, and 10 GB
+  free disk space. Internet is needed for the initial image/package downloads.
+- Port `1433` for SQL and `5000` for the web app must be available.
+
+### One-command startup (first run and later runs)
+
+From the repository root in PowerShell:
+
+```powershell
+.\run-local.cmd
+```
+
+The launcher runs the PowerShell script with a process-only execution policy.
+No manual `.env` setup is needed: on first run, the script generates a strong
+random SQL password and saves it in the Git-ignored `.env` file. Later runs reuse
+that file and the existing database. Keep `.env` to retain the login credentials.
+
+You can also invoke the PowerShell script directly:
+
+```powershell
+.\scripts\run-local-azure.ps1
+```
+
+If you prefer custom settings, copy `.env.example` to `.env` before the first run
+and replace its example password. Existing `.env` files are never overwritten.
+If port `1433` is occupied, edit `SQL_PORT` in `.env` (for example, to `14330`).
+
+The script starts the database with `docker compose up -d --wait`, waits for a
+successful SQL health check, creates `fnbmanager` if missing, and runs the app
+with `Database__Provider=AzureSql`. The existing EF Core startup code applies
+migrations. The first run can take several minutes while Docker downloads the
+image. Starting the container accepts its Microsoft license (`ACCEPT_EULA=Y`).
+
+Open:
+
+- App: <http://localhost:5000>
+- Swagger: <http://localhost:5000/swagger>
+
+The script reads the password and mapped SQL port from Compose configuration,
+builds the connection string, and sets process environment variables for the
+application. It restores previous values when it exits. `dotnet run` on its own
+does not load `.env`; use the script for this Azure SQL setup.
+
+### Stop, restart, and inspect
+
+Press **Ctrl+C** to stop the application. SQL continues running until stopped:
+
+```powershell
+docker compose down
+```
+
+Database files persist in the named `sql-data` volume. To run again, use:
+
+```powershell
+.\run-local.cmd
+```
+
+SQLite data in `fnbmanager.db` is separate and is not copied into Azure SQL.
+To return to SQLite, stop the script and run `dotnet run` from a terminal without
+Azure SQL environment overrides.
+
+Diagnostics:
+
+```powershell
+docker compose ps
+docker compose logs --tail 80 sql
+```
+
+If startup fails, check Docker Desktop, available memory, the password policy,
+and port conflicts. The SQL password is retained in the data volume: changing
+`.env` alone does not rotate an existing database login password. Restore the
+original password, change the login through SQL, or reset disposable local data.
+Avoid sharing `docker compose config` output because it contains the password.
+
+**Reset only if you intend to delete all local SQL data:**
+
+```powershell
+docker compose down --volumes
+```
+
+For a database client, use server `127.0.0.1,<SQL_PORT>`, database `fnbmanager`,
+SQL login `sa`, and the password from `.env`. Trust the container's self-signed
+certificate for local development. The port is bound to loopback only; use
+proper credentials and certificate validation for cloud deployments.
+
 ## Safe request retries
 
 API clients creating an order must send an `Idempotency-Key` header. If a client
